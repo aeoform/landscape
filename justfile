@@ -35,7 +35,7 @@ fmt *args:
     ./fmt.sh "$@"
 
 # Run all Containerlab cases in sequence
-e2e: e2e-lan e2e-wan-gateway-arp e2e-wan-gateway-ns e2e-wan-dhcp-client e2e-wan-dhcp-vlan e2e-wan-dhcp-qinq e2e-wan-pd-vlan e2e-wan-pd-vlan-boot e2e-wan-shaper e2e-wan-flow-failover e2e-gateway e2e-acme e2e-pppoe e2e-dns-negative-cache
+e2e: e2e-lan e2e-wan-gateway-arp e2e-wan-gateway-ns e2e-wan-dhcp-client e2e-wan-portal-mikrotik e2e-wan-dhcp-vlan e2e-wan-dhcp-qinq e2e-wan-pd-vlan e2e-wan-pd-vlan-boot e2e-wan-shaper e2e-wan-flow-failover e2e-gateway e2e-acme e2e-pppoe e2e-dns-negative-cache
 
 # Check active gateway ARP and forwarded IPv4 Ethernet headers on the WAN
 e2e-wan-gateway-arp:
@@ -47,6 +47,10 @@ e2e-wan-gateway-ns:
 
 e2e-wan-dhcp-client:
     ./tests/e2e/containerlab/cases/wan/dhcp-client/run.sh
+
+# Exercise Portal login, session expiry, reauthentication and logout via RouterOS CHR
+e2e-wan-portal-mikrotik:
+    ./tests/e2e/containerlab/cases/wan/portal-mikrotik/run.sh
 
 # Verify native eBPF VLAN + WAN DHCPv4 client DORA, gateway ARP, NAT, and T1 renew
 e2e-wan-dhcp-vlan:

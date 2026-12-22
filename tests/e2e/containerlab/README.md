@@ -10,7 +10,7 @@
 
 ## 运行环境
 
-在支持特权网络容器的 Linux 主机或 VM 上，从仓库根目录执行用例命令。需要 Linux 6.12+、BTF/BPF、项目的原生 Rust 构建工具、Bash、GNU strip、Python 3.11+、本机 Docker Engine（含 BuildKit）和 Containerlab。PPPoE 用例还需要宿主机提供 `/dev/ppp`。当前使用 Containerlab 0.83.0。首次构建需下载 Debian 镜像和依赖。[项目构建说明](../../../BUILD.zh.md)
+在支持特权网络容器的 Linux 主机或 VM 上，从仓库根目录执行用例命令。需要 Linux 6.12+、BTF/BPF、项目的原生 Rust 构建工具、Bash、GNU strip、Python 3.11+、本机 Docker Engine（含 BuildKit）和 Containerlab。PPPoE 用例还需要宿主机提供 `/dev/ppp`。当前使用 Containerlab 0.83.0。[Portal 用例](cases/wan/portal-mikrotik/README.md)还使用 MikroTik CHR 官方镜像、宿主机 curl 和独立的管理网络，建议启用 KVM。首次构建需下载 Debian 镜像和依赖。[项目构建说明](../../../BUILD.zh.md)
 
 ## 按改动范围选择用例
 

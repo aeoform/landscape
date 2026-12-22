@@ -1,0 +1,33 @@
+name: ${LANDSCAPE_LAB_NAME}
+mgmt:
+  network: ${LANDSCAPE_LAB_NAME}
+  ipv4-subnet: auto
+  ipv6-subnet: auto
+
+topology:
+  defaults:
+    restart-policy: "no"
+  kinds:
+    linux:
+      image-pull-policy: Never
+      image: landscape-e2e:${LANDSCAPE_LAB_NAME}
+      network-mode: none
+  nodes:
+    router:
+      kind: linux
+      privileged: true
+    client:
+      kind: linux
+    portal:
+      kind: mikrotik_chr
+      image: mikrotik/chr:7.24.5
+      startup-config: ${LANDSCAPE_CHR_CONFIG}
+    wan:
+      kind: linux
+      exec:
+        - ip addr add 203.0.113.2/24 dev eth1
+        - ip route add default via 203.0.113.1
+  links:
+    - endpoints: ["client:eth1", "router:lan0"]
+    - endpoints: ["router:wan0", "portal:ether2"]
+    - endpoints: ["portal:ether3", "wan:eth1"]
