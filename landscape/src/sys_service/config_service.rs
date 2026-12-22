@@ -290,6 +290,7 @@ impl LandscapeConfigService {
             lan_network_members: self.store.lan_network_member_store().list().await?,
             orphan_lan_services: self.store.lan_network_store().list_orphans().await?,
             marks: self.store.flow_wan_service_store().list().await?,
+            portal_profiles: self.store.portal_profile_store().list().await?,
             wan_links: self.store.wan_link_store().list().await?,
             wan_link_shapers: self.store.wan_link_shaper_store().list().await?,
             flow_rules: self.store.flow_rule_store().list().await?,

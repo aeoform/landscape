@@ -11,6 +11,22 @@ use crate::database::error::DbError;
 #[derive(thiserror::Error, Debug, LdApiError)]
 #[api_error(crate_path = "crate")]
 pub enum WanLinkConfigError {
+    #[error("Invalid Portal configuration: {reason}")]
+    #[api_error(id = "wan_link.invalid_portal", status = 422)]
+    InvalidPortal { reason: &'static str },
+
+    #[error("Portal profile '{id}' not found")]
+    #[api_error(id = "wan_link.portal_profile_not_found", status = 404)]
+    PortalProfileNotFound { id: ConfigId },
+
+    #[error("Portal profile '{name}' already exists")]
+    #[api_error(id = "wan_link.portal_profile_conflict", status = 409)]
+    PortalProfileConflict { name: String },
+
+    #[error("Portal profile is still in use by {links}")]
+    #[api_error(id = "wan_link.portal_profile_in_use", status = 409)]
+    PortalProfileInUse { links: String },
+
     #[error("WAN link '{0}' not found")]
     #[api_error(id = "wan_link.not_found", status = 404)]
     NotFound(ConfigId),

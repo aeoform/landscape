@@ -29,6 +29,7 @@ pub struct Model {
     pub firewall: DBJson,
     pub mss: DBJson,
     pub health_check: DBJson,
+    pub portal: DBJson,
     pub update_at: DBTimestamp,
 }
 
@@ -111,6 +112,7 @@ impl TryFromModel<Model> for WanLinkConfig {
             nat: decode_json(entity.nat, "nat")?,
             firewall: decode_json(entity.firewall, "firewall")?,
             mss: decode_json(entity.mss, "mss")?,
+            portal: decode_json(entity.portal, "portal")?,
             health_check: decode_json(entity.health_check, "health_check")?,
             update_at: entity.update_at,
         })
@@ -135,6 +137,7 @@ impl UpdateActiveModel<ActiveModel> for WanLinkConfig {
         active.nat = Set(serde_json::to_value(&self.nat).unwrap());
         active.firewall = Set(serde_json::to_value(&self.firewall).unwrap());
         active.mss = Set(serde_json::to_value(&self.mss).unwrap());
+        active.portal = Set(serde_json::to_value(&self.portal).unwrap());
         active.health_check = Set(serde_json::to_value(&self.health_check).unwrap());
         active.update_at = Set(self.update_at);
     }
@@ -159,6 +162,7 @@ mod tests {
                 nat TEXT NOT NULL,
                 firewall TEXT NOT NULL,
                 mss TEXT NOT NULL,
+                portal TEXT NOT NULL DEFAULT '{}',
                 health_check TEXT NOT NULL DEFAULT '{}',
                 update_at REAL NOT NULL DEFAULT 0
             );
@@ -179,6 +183,17 @@ mod tests {
         .unwrap();
         config.link_chain_id = chain;
         config
+    }
+
+    #[tokio::test]
+    async fn portal_settings_survive_storage_and_missing_sections_default_to_disabled() {
+        let db = test_db().await;
+        let mut cfg = config("wan0", 0);
+        assert!(!cfg.portal.enable);
+        cfg.portal.credentials.password = Some("test".into());
+        cfg.portal.dns_servers.push(std::net::Ipv4Addr::LOCALHOST);
+        let saved = ActiveModel::from(cfg.clone()).insert(&db).await.unwrap();
+        assert_eq!(WanLinkConfig::try_from_model(saved).unwrap().portal, cfg.portal);
     }
 
     #[tokio::test]

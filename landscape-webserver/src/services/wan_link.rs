@@ -17,6 +17,17 @@ use utoipa_axum::routes;
 use crate::api::JsonBody;
 use crate::{LandscapeApp, api::LandscapeApiResp, error::LandscapeApiResult};
 
+fn public_config(mut config: WanLinkConfig) -> WanLinkConfig {
+    config.portal.credentials.password = None;
+    config
+}
+
+fn preserve_portal_password(payload: &mut WanLinkConfig, old: &WanLinkConfig) {
+    if payload.portal.credentials.password.is_none() {
+        payload.portal.credentials.password.clone_from(&old.portal.credentials.password);
+    }
+}
+
 pub fn get_wan_link_paths() -> OpenApiRouter<LandscapeApp> {
     // utoipa_axum 0.3: one `routes!` invocation per path — every handler in
     // a call is folded onto the same MethodRouter.
@@ -37,7 +48,9 @@ pub fn get_wan_link_paths() -> OpenApiRouter<LandscapeApp> {
 async fn list_wan_links(
     State(state): State<LandscapeApp>,
 ) -> LandscapeApiResult<Vec<WanLinkConfig>> {
-    LandscapeApiResp::success(state.managed.wan_link_service.list().await?)
+    LandscapeApiResp::success(
+        state.managed.wan_link_service.list().await?.into_iter().map(public_config).collect(),
+    )
 }
 
 #[utoipa::path(
@@ -90,7 +103,7 @@ async fn get_wan_link(
     State(state): State<LandscapeApp>,
     Path(id): Path<ConfigId>,
 ) -> LandscapeApiResult<WanLinkConfig> {
-    LandscapeApiResp::success(state.managed.wan_link_service.find_or_err(id).await?)
+    LandscapeApiResp::success(public_config(state.managed.wan_link_service.find_or_err(id).await?))
 }
 
 #[utoipa::path(
@@ -111,7 +124,9 @@ async fn create_wan_link(
     // id/update_at are server-assigned by the DTO conversion.
     let payload: WanLinkConfig = payload.into();
     validate_wan_link(&payload, None).await?;
-    LandscapeApiResp::success(state.managed.wan_link_service.insert_service_config(payload).await?)
+    LandscapeApiResp::success(public_config(
+        state.managed.wan_link_service.insert_service_config(payload).await?,
+    ))
 }
 
 #[utoipa::path(
@@ -136,8 +151,11 @@ async fn update_wan_link(
     // Path id wins; update_at must echo the client's last-seen version.
     let mut payload: WanLinkConfig = body.into();
     payload.id = id;
+    preserve_portal_password(&mut payload, &old);
     validate_wan_link(&payload, Some(&old)).await?;
-    LandscapeApiResp::success(state.managed.wan_link_service.update_service_config(payload).await?)
+    LandscapeApiResp::success(public_config(
+        state.managed.wan_link_service.update_service_config(payload).await?,
+    ))
 }
 
 #[utoipa::path(
@@ -199,6 +217,25 @@ async fn validate_wan_link(
 mod tests {
     use super::*;
     use crate::error::LandscapeApiError;
+
+    #[test]
+    fn wan_link_portal_password_is_write_only_and_survives_unrelated_edits() {
+        let config: WanLinkConfig = serde_json::from_value(serde_json::json!({
+            "attach_iface_name": "eth0",
+            "session": {},
+            "portal": {"credentials": {"username": "demo", "password": "hidden"}}
+        }))
+        .unwrap();
+        let response = serde_json::to_value(public_config(config.clone())).unwrap();
+        assert_eq!(response["portal"]["credentials"], serde_json::json!({"username": "demo"}));
+        let body: UpdateWanLinkConfig = serde_json::from_value(response).unwrap();
+        let mut edited: WanLinkConfig = body.into();
+        preserve_portal_password(&mut edited, &config);
+        assert_eq!(edited.portal.credentials.password.as_deref(), Some("hidden"));
+        edited.portal.credentials.password = Some("changed".into());
+        preserve_portal_password(&mut edited, &config);
+        assert_eq!(edited.portal.credentials.password.as_deref(), Some("changed"));
+    }
 
     #[test]
     fn wan_link_requests_require_nested_session() {

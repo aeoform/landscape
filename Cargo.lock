@@ -3083,6 +3083,7 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+ "url",
  "uuid",
  "webpki-roots 1.0.9",
  "wl-nl80211",

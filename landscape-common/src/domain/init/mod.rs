@@ -54,6 +54,8 @@ pub struct InitConfig {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub marks: Vec<FlowWanServiceConfig>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub portal_profiles: Vec<crate::domain::wan::link::PortalProfile>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub wan_links: Vec<WanLinkConfig>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub wan_link_shapers: Vec<WanLinkShaperConfig>,

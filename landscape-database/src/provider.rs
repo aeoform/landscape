@@ -407,6 +407,7 @@ define_store!(
     wifi_service_store: (WifiServiceRepository, wifi_configs),
     firewall_rule_store: (FirewallRuleRepository, firewall_rules),
     firewall_blacklist_store: (FirewallBlacklistRepository, firewall_blacklists),
+    portal_profile_store: (crate::portal_profile::repository::PortalProfileRepository, portal_profiles),
     wan_link_store: (WanLinkRepository, wan_links),
     wan_link_shaper_store: (WanLinkShaperRepository, wan_link_shapers),
     flow_rule_store: (FlowConfigRepository, flow_rules),
