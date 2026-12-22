@@ -1,0 +1,146 @@
+//! Small, in-memory, exact-origin jar for WAN clients. Never shares a
+//! cookie across schemes, ports or sibling hosts, even with Domain set.
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime};
+
+use http::{HeaderMap, HeaderValue, Uri, header::SET_COOKIE};
+
+#[derive(Default)]
+pub(super) struct CookieJar(Mutex<Vec<Cookie>>);
+
+struct Cookie {
+    origin: String,
+    name: String,
+    pair: String,
+    path: String,
+    expires: Option<SystemTime>,
+}
+
+fn origin(uri: &Uri) -> String {
+    let scheme = uri.scheme_str().unwrap_or_default();
+    let port = uri.port_u16().unwrap_or(if scheme == "https" { 443 } else { 80 });
+    format!("{scheme}://{}:{port}", uri.host().unwrap_or_default().to_ascii_lowercase())
+}
+
+impl Cookie {
+    fn parse(uri: &Uri, value: &HeaderValue) -> Option<Self> {
+        if value.len() > 4096 {
+            return None;
+        }
+        let mut parts = value.to_str().ok()?.split(';').map(str::trim);
+        let pair = parts.next()?;
+        let (name, _) = pair.split_once('=')?;
+        name.parse::<http::HeaderName>().ok()?;
+        let mut path = None;
+        let mut expires = None;
+        let mut max_age = None;
+        let mut secure = false;
+        let mut domain = false;
+        for part in parts {
+            let (key, val) = part.split_once('=').unwrap_or((part, ""));
+            let val = val.trim();
+            match key.trim().to_ascii_lowercase().as_str() {
+                "path" if val.starts_with('/') => path = Some(val),
+                "domain" => {
+                    domain = true;
+                    if !uri.host()?.eq_ignore_ascii_case(val.trim_start_matches('.')) {
+                        return None;
+                    }
+                }
+                "secure" => secure = true,
+                "expires" => expires = httpdate::parse_http_date(val).ok(),
+                "max-age" => max_age = val.parse::<i64>().ok(),
+                _ => {}
+            }
+        }
+        if (secure && uri.scheme_str() != Some("https"))
+            || (name.starts_with("__Secure-") && !secure)
+            || (name.starts_with("__Host-") && (!secure || domain || path != Some("/")))
+        {
+            return None;
+        }
+        if let Some(seconds) = max_age {
+            expires = SystemTime::now().checked_add(Duration::from_secs(seconds.max(0) as u64));
+        }
+        let path = path.unwrap_or_else(|| {
+            uri.path().rsplit_once('/').map(|(p, _)| p).filter(|p| !p.is_empty()).unwrap_or("/")
+        });
+        Some(Self {
+            origin: origin(uri),
+            name: name.into(),
+            pair: pair.into(),
+            path: path.into(),
+            expires,
+        })
+    }
+
+    fn valid(&self) -> bool {
+        self.expires.is_none_or(|time| time > SystemTime::now())
+    }
+}
+
+impl CookieJar {
+    pub fn store(&self, uri: &Uri, headers: &HeaderMap) {
+        let mut cookies = self.0.lock().unwrap();
+        cookies.retain(Cookie::valid);
+        for value in headers.get_all(SET_COOKIE) {
+            let Some(new) = Cookie::parse(uri, value) else { continue };
+            cookies.retain(|c| c.origin != new.origin || c.name != new.name || c.path != new.path);
+            if new.valid() && cookies.len() < 32 {
+                cookies.push(new);
+            }
+        }
+    }
+
+    pub fn header(&self, uri: &Uri) -> Option<HeaderValue> {
+        let origin = origin(uri);
+        let cookies = self.0.lock().unwrap();
+        let mut matching: Vec<_> = cookies
+            .iter()
+            .filter(|c| {
+                c.origin == origin
+                    && c.valid()
+                    && uri.path().strip_prefix(&c.path).is_some_and(|tail| {
+                        tail.is_empty() || c.path.ends_with('/') || tail.starts_with('/')
+                    })
+            })
+            .collect();
+        if matching.is_empty() {
+            return None;
+        }
+        matching.sort_by_key(|c| std::cmp::Reverse(c.path.len()));
+        let pairs = matching.into_iter().map(|c| c.pair.as_str()).collect::<Vec<_>>().join("; ");
+        let mut value = HeaderValue::from_str(&pairs).ok()?;
+        value.set_sensitive(true);
+        Some(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn honors_origin_path_secure_expiration_and_deletion() {
+        let jar = CookieJar::default();
+        let uri = "https://portal.test/auth/init".parse().unwrap();
+        let mut headers = HeaderMap::new();
+        for pair in
+            ["a=one; Secure", "b=two; Path=/", "bad=x; Domain=other.test", "expired=x; Max-Age=0"]
+        {
+            headers.append(SET_COOKIE, pair.parse().unwrap());
+        }
+        jar.store(&uri, &headers);
+        assert_eq!(jar.header(&uri).unwrap(), "a=one; b=two");
+        assert_eq!(jar.header(&"https://portal.test/author".parse().unwrap()).unwrap(), "b=two");
+        for other in
+            ["http://portal.test/auth", "https://portal.test:81/auth", "https://other.test/auth"]
+        {
+            assert!(jar.header(&other.parse().unwrap()).is_none());
+        }
+        headers.clear();
+        headers.insert(SET_COOKIE, "a=; Max-Age=0".parse().unwrap());
+        jar.store(&uri, &headers);
+        assert_eq!(jar.header(&uri).unwrap(), "b=two");
+    }
+}

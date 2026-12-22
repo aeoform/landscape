@@ -3,6 +3,7 @@
 //! when the link session, source address or chain changes.
 
 mod connector;
+mod cookies;
 mod resolver;
 #[cfg(test)]
 mod tests;
@@ -81,6 +82,7 @@ type HttpConnector =
 #[derive(Clone)]
 pub struct WanHttpClient {
     client: Client<HttpConnector, Full<Bytes>>,
+    cookies: Option<Arc<cookies::CookieJar>>,
     request_timeout: Duration,
     max_response_bytes: usize,
 }
@@ -160,9 +162,16 @@ impl WanHttpClient {
             .build(HttpConnector::new(Timeout::new(https, options.connect_timeout)));
         Ok(Self {
             client,
+            cookies: None,
             request_timeout: options.request_timeout,
             max_response_bytes: options.max_response_bytes,
         })
+    }
+
+    /// Start an isolated, in-memory cookie session shared only by subsequent clones.
+    pub fn with_cookie_jar(mut self) -> Self {
+        self.cookies = Some(Arc::default());
+        self
     }
 
     pub async fn get(&self, url: &str) -> Result<Response<Bytes>, WanHttpError> {
@@ -179,7 +188,10 @@ impl WanHttpClient {
 
     /// Send a request with caller-provided headers and body. Return all HTTP
     /// statuses (including redirects) to the caller for interpretation.
-    pub async fn request(&self, request: Request<Bytes>) -> Result<Response<Bytes>, WanHttpError> {
+    pub async fn request(
+        &self,
+        mut request: Request<Bytes>,
+    ) -> Result<Response<Bytes>, WanHttpError> {
         let uri = request.uri();
         let authority = uri.authority().ok_or(WanHttpError::InvalidUri)?;
         if !matches!(uri.scheme_str(), Some("http" | "https"))
@@ -188,6 +200,13 @@ impl WanHttpClient {
             || (authority.as_str() != authority.host() && authority.port().is_none())
         {
             return Err(WanHttpError::InvalidUri);
+        }
+        let cookie_uri = self.cookies.as_ref().map(|jar| (jar, uri.clone()));
+        if let Some((jar, uri)) = &cookie_uri
+            && !request.headers().contains_key(http::header::COOKIE)
+            && let Some(value) = jar.header(uri)
+        {
+            request.headers_mut().insert(http::header::COOKIE, value);
         }
         tokio::time::timeout(self.request_timeout, async {
             let response = self.client.request(request.map(Full::new)).await.map_err(|err| {
@@ -206,6 +225,9 @@ impl WanHttpClient {
                         WanHttpError::Body(err)
                     }
                 })?;
+            if let Some((jar, uri)) = cookie_uri {
+                jar.store(&uri, &parts.headers);
+            }
             Ok(Response::from_parts(parts, body.to_bytes()))
         })
         .await
