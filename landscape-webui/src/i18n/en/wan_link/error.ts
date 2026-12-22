@@ -1,4 +1,9 @@
 export default {
+  "wan_link.portal_profile_in_use":
+    "Detach the profile from these WANs first. {links}",
+  "wan_link.portal_profile_not_found": "Portal profile {id} was not found",
+  "wan_link.portal_profile_conflict": "Portal profile {name} already exists",
+  "wan_link.invalid_portal": "Invalid Portal settings, {reason}",
   "wan_link.not_found": "WAN link not found (ID: {0})",
   "wan_link.runtime_status_not_found":
     "WAN link runtime status not found (ID: {0})",
