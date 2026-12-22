@@ -227,7 +227,7 @@ impl ServiceStarterTrait for WanLinkService {
         };
 
         let cfg_rx = config_tx.subscribe();
-        let sections = Arc::new(WanLinkSectionsStatus::default());
+        let sections = Arc::new(WanLinkSectionsStatus::new(state_rx.clone()));
         sections.set_v4(V4Runtime::Idle);
         self.runtime_status_store.install(config.id, sections.clone());
         let v4_runtime = sections.v4_slot();

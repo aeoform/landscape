@@ -1,9 +1,9 @@
 use arc_swap::ArcSwap;
 use landscape_common::LANDSCAPE_DEFAULE_DHCP_V4_SERVER_PORT;
 use landscape_common::domain::wan::link::{
-    LinkStateHandle, V4Runtime, WanV4Lease, swap_if_changed,
+    LinkStateHandle, V4Runtime, WanUpstreamDns, WanV4Lease, swap_if_changed,
 };
-use landscape_common::net_proto::udp::dhcp::DhcpV4Message;
+use landscape_common::net_proto::udp::dhcp::{DhcpV4Message, DhcpV4Option, DhcpV4OptionCode};
 use landscape_common::service::{ServiceHandle, ServiceStatus};
 use std::io;
 use std::net::Ipv4Addr;
@@ -118,10 +118,10 @@ pub(crate) async fn run_with<IO, OPS>(
             tracing::error!("Failed to update adaptive socket mode: {:?}", e);
         }
 
-        let (event, from_recv) = tokio::select! {
-            _ = &mut timer => (FsmEvent::TimerFired, false),
+        let event = tokio::select! {
+            _ = &mut timer => FsmEvent::TimerFired,
             res = io.recv() => match res {
-                Ok(msg) => (FsmEvent::Recv(msg), true),
+                Ok(msg) => FsmEvent::Recv(msg),
                 Err(e) => {
                     tracing::error!("Error receiving packet: {:?}", e);
                     continue;
@@ -145,6 +145,18 @@ pub(crate) async fn run_with<IO, OPS>(
                     if !ops.apply_lease(&params).await {
                         break 'driver;
                     }
+                    if let Some(session) = &session {
+                        let dns = match params.options.get(DhcpV4OptionCode::DomainNameServer) {
+                            Some(DhcpV4Option::DomainNameServer(servers)) => {
+                                WanUpstreamDns::from_ipv4(servers.iter().copied())
+                            }
+                            _ => WanUpstreamDns::default(),
+                        };
+                        session.set_v4_lease_with_dns(
+                            fsm.leased_ip().map(|ip| WanV4Lease::new(config.ifindex, ip)),
+                            dns,
+                        );
+                    }
                 }
                 FsmAction::ReleaseLease => {
                     ops.release().await;
@@ -156,10 +168,6 @@ pub(crate) async fn run_with<IO, OPS>(
         }
 
         swap_if_changed(&runtime, fsm.runtime_status().into());
-
-        if from_recv && let Some(session) = session.as_ref() {
-            session.set_v4_lease(fsm.leased_ip().map(|ip| WanV4Lease::new(config.ifindex, ip)));
-        }
     }
 
     tracing::info!("DHCPv4 Client Stop: {:#?}", service_status);
