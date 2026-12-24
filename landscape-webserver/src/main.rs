@@ -498,6 +498,7 @@ async fn do_auto_init(home_path: &PathBuf, config: &RuntimeConfig) -> Result<(),
             },
             enable_routing: true,
             mac: None,
+            source: Default::default(),
             update_at: now,
         })
         .await?;
